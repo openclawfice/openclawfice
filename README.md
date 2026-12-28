@@ -75,6 +75,7 @@ cd ~/openclawfice && npm install && npm run dev
 
 **📡 Monitoring**
 - **Live Session Feed** — click any NPC → real-time tool calls, file edits, reasoning
+- **Live Multi-User Sync** — sign in at `/login` to receive office events over an authenticated SSE stream
 - **Agent Search & Filtering** — find agents instantly by name/role, filter by status (`/` to search)
 - **Accomplishments** — task feed with auto-captured screen recordings
 - **Stats Dashboard** — XP trends, streaks, performance over time
@@ -143,6 +144,8 @@ cd openclawfice && npm install && npm run dev
 ## Security
 
 No telemetry. No tracking. No data collection. 100% local. All code scanned via CodeQL + GitHub Advanced Security.
+
+Live sync uses Better Auth sessions backed by `~/.openclaw/openclawfice-auth.sqlite`. The stream bus is in-memory and synchronizes clients connected to the same running server process; it does not bridge separate server instances.
 
 Report issues: [SECURITY.md](./SECURITY.md)
 

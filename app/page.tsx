@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useLayoutEffect } from 'react';
 import { useDemoMode } from '../hooks/useDemoMode';
 import { useRetroSFX } from '../hooks/useRetroSFX';
 import { useChiptune } from '../hooks/useChiptune';
@@ -34,6 +34,8 @@ import { AgentCard } from '../components/AgentCard';
 import { ChatBubble } from '../components/ChatBubble';
 import { AgentSearchFilter } from '../components/AgentSearchFilter';
 import { DiscoveryAnimation } from '../components/DiscoveryAnimation';
+import { useOfficeStream } from '../hooks/useOfficeStream';
+import type { OfficeEvent } from '../lib/realtime-bus';
 
 
 function Clock({ color }: { color: string }) {
@@ -131,8 +133,79 @@ export default function HomePage() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [agentCardAgent, setAgentCardAgent] = useState<Agent | null>(null);
   const [agentChatBubbles, setAgentChatBubbles] = useState<Record<string, { message: string; timestamp: number; color: string }>>({});
+  const movementOrigins = useRef(new Map<string, DOMRect>());
+  const movementSequence = useRef(0);
+  const [avatarMovements, setAvatarMovements] = useState<Record<string, {
+    key: number;
+    from?: { x: number; y: number };
+    to?: { x: number; y: number };
+  }>>({});
   const konamiCode = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
   const konamiProgress = useRef<string[]>([]);
+
+  const {
+    authenticated: streamAuthenticated,
+    sessionChecked: streamSessionChecked,
+  } = useOfficeStream((event: OfficeEvent) => {
+    if (event.type === 'avatar_moved') {
+      const { agentId, to } = event.payload;
+      movementSequence.current += 1;
+      const movementKey = movementSequence.current;
+      setAvatarMovements(previous => ({
+        ...previous,
+        [agentId]: {
+          key: movementKey,
+          from: event.payload.from?.position,
+          to: to.position,
+        },
+      }));
+      const currentElement = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-office-agent]'),
+      ).find(element => element.dataset.officeAgent === agentId);
+      if (currentElement) movementOrigins.current.set(agentId, currentElement.getBoundingClientRect());
+
+      const status = to.room === 'work' ? 'working' : to.room === 'lounge' ? 'idle' : null;
+      if (status) {
+        setAgents(previous => previous.map(agent => (
+          agent.id === agentId
+            ? { ...agent, status, task: status === 'idle' ? undefined : agent.task }
+            : agent
+        )));
+      }
+      return;
+    }
+
+    if (event.type === 'speech_dispatched') {
+      setChatLog(previous => (
+        previous.some(message => message.ts === event.payload.message.ts && message.from === event.payload.message.from)
+          ? previous
+          : [...previous, event.payload.message]
+      ));
+    }
+  }, !isDemoMode);
+
+  useLayoutEffect(() => {
+    for (const [agentId, origin] of movementOrigins.current) {
+      const element = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-office-agent]'),
+      ).find(candidate => candidate.dataset.officeAgent === agentId);
+      if (!element) continue;
+
+      const destination = element.getBoundingClientRect();
+      const deltaX = origin.left - destination.left;
+      const deltaY = origin.top - destination.top;
+      if (deltaX || deltaY) {
+        element.animate(
+          [
+            { transform: `translate(${deltaX}px, ${deltaY}px)` },
+            { transform: 'translate(0, 0)' },
+          ],
+          { duration: 450, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+        );
+      }
+    }
+    movementOrigins.current.clear();
+  }, [agents, avatarMovements]);
 
   useEffect(() => {
     const seen = sessionStorage.getItem('openclawfice-boot-seen');
@@ -1110,6 +1183,11 @@ export default function HomePage() {
           alignItems: 'center',
           gap: 16,
         }}>
+          {!isDemoMode && streamSessionChecked && !streamAuthenticated && (
+            <a href="/login" style={{ color: theme.textMuted, fontSize: 11 }}>
+              Sign in for live sync
+            </a>
+          )}
           <Stat icon="🟢" n={working.length} />
           <Stat icon="☕" n={idle.length} />
           {pendingActions.length > 0 && <Stat icon="⚔️" n={pendingActions.length} />}
@@ -1769,6 +1847,7 @@ export default function HomePage() {
                 working.map((a, idx) => (
                   <div
                     key={a.id}
+                    data-office-agent={a.id}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -1816,6 +1895,9 @@ export default function HomePage() {
                       <NPC
                         agent={a}
                         size={npcSize}
+                        movementKey={avatarMovements[a.id]?.key}
+                        movementFrom={avatarMovements[a.id]?.from}
+                        movementTo={avatarMovements[a.id]?.to}
                         onClick={() => { sfx.play('click'); setSelectedAgent(a); track('npc_clicked', { agent: a.name || a.id }); }}
                         forceThought={activeThought && activeThought.agentId === a.id ? activeThought.text : null}
                         hasCelebration={celebrations.some(c => c.agentId === a.id)}
@@ -1923,7 +2005,7 @@ export default function HomePage() {
                           ]}
                         </div>
                       )}
-                      <div style={{ position: 'relative', zIndex: 20 }}>
+                      <div data-office-agent={a.id} style={{ position: 'relative', zIndex: 20 }}>
                         {agentChatBubbles[a.id] && (
                           <ChatBubble
                             key={`${a.id}-${agentChatBubbles[a.id].timestamp}`}
@@ -1934,6 +2016,9 @@ export default function HomePage() {
                         <NPC
                           agent={a}
                           size={npcSize}
+                          movementKey={avatarMovements[a.id]?.key}
+                          movementFrom={avatarMovements[a.id]?.from}
+                          movementTo={avatarMovements[a.id]?.to}
                           onClick={() => { sfx.play('click'); setSelectedAgent(a); track('npc_clicked', { agent: a.name || a.id }); }}
                           hasCelebration={celebrations.some(c => c.agentId === a.id)}
                           partyMode={partyMode}

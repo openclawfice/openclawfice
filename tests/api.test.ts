@@ -5,10 +5,41 @@
  * They use the route handlers directly (no HTTP server needed) by
  * constructing Request objects and calling the exported functions.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir, homedir } from 'os';
+
+vi.mock('../lib/auth', () => ({
+  requireAuth: () => null,
+}));
+
+const autoworkTestState = vi.hoisted(() => {
+  let config: { maxSendsPerTick: number; policies: Record<string, unknown> };
+  const reset = () => {
+    config = { maxSendsPerTick: 2, policies: {} };
+  };
+  reset();
+
+  return {
+    reset,
+    readConfig: () => config,
+    writeConfig: (next: typeof config) => { config = next; },
+    readMission: () => 'Test mission',
+    runTick: () => ({ sent: [], queued: [], tick: Date.now() }),
+  };
+});
+
+vi.mock('../lib/autowork-ticker', async importOriginal => {
+  const actual = await importOriginal<typeof import('../lib/autowork-ticker')>();
+  return {
+    ...actual,
+    readConfig: autoworkTestState.readConfig,
+    writeConfig: autoworkTestState.writeConfig,
+    readMission: autoworkTestState.readMission,
+    runTick: autoworkTestState.runTick,
+  };
+});
 
 // Create an isolated temp directory for each test run so we don't touch real files
 const TEST_DIR = join(tmpdir(), `openclawfice-test-${Date.now()}`);
@@ -28,6 +59,7 @@ function readJson(path: string): any {
 
 beforeEach(() => {
   ensureDir(STATUS_DIR);
+  autoworkTestState.reset();
 });
 
 afterEach(() => {

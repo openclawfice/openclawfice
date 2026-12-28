@@ -3,6 +3,7 @@ import { readFileSync, existsSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
 import { requireAuth } from '../../../../lib/auth';
+import { publishOfficeEvent } from '../../../../lib/realtime-bus';
 import { generateChat, getNextChatIn } from '../../../../lib/watercooler-ticker';
 
 const STATUS_DIR = join(homedir(), '.openclaw', '.status');
@@ -54,9 +55,11 @@ export async function POST(request: Request) {
     const chatText = body.text || body.message;
     if (body.type === 'user_message' && typeof chatFrom === 'string' && chatFrom.trim() && typeof chatText === 'string' && chatText.trim()) {
       const chat = readChat();
-      chat.push({ from: chatFrom.trim(), text: chatText.trim(), ts: Date.now() });
+      const message = { from: chatFrom.trim(), text: chatText.trim(), ts: Date.now() };
+      chat.push(message);
       const maxMessages = waterCoolerConfig.maxMessages || 50;
       writeFileSync(CHAT_FILE, JSON.stringify(chat.slice(-maxMessages), null, 2));
+      publishOfficeEvent({ type: 'speech_dispatched', payload: { message } });
       return NextResponse.json({ success: true });
     }
 
