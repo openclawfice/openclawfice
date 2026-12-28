@@ -1,0 +1,22 @@
+services:
+  openclawfice:
+    build: .
+    ports:
+      - "3333:3333"
+    environment:
+      PORT: "3333"
+      # Reserved for Better Auth; the current app uses file-based token auth.
+      # Override these in .env when deploying at a public URL.
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3333}
+      BETTER_AUTH_TRUSTED_ORIGINS: ${BETTER_AUTH_TRUSTED_ORIGINS:-http://localhost:3333}
+      # Generate a unique secret with `openssl rand -base64 32`.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+    volumes:
+      - openclaw_data:/root/.openclaw
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+
+# If SSE push updates are enabled, keep one replica until event fan-out is configured.
+volumes:
+  openclaw_data:
