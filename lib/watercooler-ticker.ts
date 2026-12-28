@@ -3,6 +3,7 @@ import { join } from 'path';
 import { homedir } from 'os';
 import { spawn, execSync } from 'child_process';
 import { randomUUID } from 'crypto';
+import { publishOfficeEvent } from './realtime-bus';
 
 const OPENCLAW_DIR = join(homedir(), '.openclaw');
 const STATUS_DIR = join(OPENCLAW_DIR, '.status');
@@ -549,6 +550,12 @@ export async function generateChat(): Promise<{ success: boolean; message?: any;
   // chat already loaded above for dedup check
   chat.push(msg);
   writeChat(chat);
+  publishOfficeEvent({
+    type: 'speech_dispatched',
+    payload: {
+      message: { from: msg.from, text: msg.text, ts: msg.ts },
+    },
+  });
 
   if (nextPhase === 'take') {
     state.currentThread = {

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { Agent, Mood } from './types';
+import type { GridPosition } from '../lib/realtime-bus';
 import { Celebration } from './Celebration';
 import { NPCParticles } from './NPCParticles';
 import { randomColor, getQuirkyMoodMessage } from './utils';
@@ -160,7 +161,18 @@ function Plumbob({ mood, agent }: { mood: Mood; agent?: Agent }) {
 
 // === Main NPC Component ===
 
-export function NPC({ agent, size = 1, onClick, forceThought, flipped, hasCelebration, partyMode }: {
+export function NPC({
+  agent,
+  size = 1,
+  onClick,
+  forceThought,
+  flipped,
+  hasCelebration,
+  partyMode,
+  movementKey,
+  movementFrom,
+  movementTo,
+}: {
   agent: Agent;
   size?: number;
   onClick?: () => void;
@@ -168,10 +180,14 @@ export function NPC({ agent, size = 1, onClick, forceThought, flipped, hasCelebr
   flipped?: boolean;
   hasCelebration?: boolean;
   partyMode?: boolean;
+  movementKey?: number;
+  movementFrom?: GridPosition;
+  movementTo?: GridPosition;
 }) {
   const s = 4 * size;
   const displayThought = forceThought || agent.thought;
   const [showThought, setShowThought] = useState(!!displayThought);
+  const movementRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!displayThought) {
@@ -189,8 +205,29 @@ export function NPC({ agent, size = 1, onClick, forceThought, flipped, hasCelebr
   const hairColor = agent.hairColor || traits.hairColor;
   const pantsColor = traits.pantsColor;
 
+  useEffect(() => {
+    if (movementKey === undefined || !movementRef.current) return;
+
+    const hasCoordinates = !!movementFrom && !!movementTo;
+    const deltaX = movementFrom && movementTo ? (movementFrom.x - movementTo.x) * 40 : 0;
+    const deltaY = movementFrom && movementTo ? (movementFrom.y - movementTo.y) * 40 : 0;
+    const animation = movementRef.current.animate(
+      [
+        {
+          translate: `${deltaX}px ${hasCoordinates ? deltaY : -8}px`,
+          opacity: 0.75,
+        },
+        { translate: '0px 0px', opacity: 1 },
+      ],
+      { duration: 450, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+    );
+
+    return () => animation.cancel();
+  }, [movementKey, movementFrom?.x, movementFrom?.y, movementTo?.x, movementTo?.y]);
+
   return (
     <div
+      ref={movementRef}
       onClick={onClick}
       style={{
         display: 'flex',

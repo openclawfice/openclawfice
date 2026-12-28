@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
 import { requireAuth } from '../../../lib/auth';
+import { publishOfficeEvent } from '../../../lib/realtime-bus';
 
 const OPENCLAW_DIR = join(homedir(), '.openclaw');
 const OPENCLAW_CONFIG = join(OPENCLAW_DIR, 'openclaw.json');
@@ -14,6 +15,7 @@ const ACTIVITY_FILE = join(STATUS_DIR, 'activity.json');
 const CHAT_FILE = join(STATUS_DIR, 'chat.json');
 const WATERCOOLER_MARKER = join(STATUS_DIR, 'watercooler-active.json');
 const ACCOMPLISHMENTS_FILE = join(STATUS_DIR, 'accomplishments.json');
+const lastAvatarRooms = new Map<string, string>();
 
 interface SessionInfo {
   sessionId: string;
@@ -815,6 +817,27 @@ export async function GET(request: Request) {
       ...calculateAgentProgression(cfg.name),
     };
   });
+
+  const activeAgentIds = new Set<string>();
+  for (const agent of agents) {
+    activeAgentIds.add(agent.id);
+    const room = agent.status === 'working' ? 'work' : 'lounge';
+    const previousRoom = lastAvatarRooms.get(agent.id);
+    if (previousRoom && previousRoom !== room) {
+      publishOfficeEvent({
+        type: 'avatar_moved',
+        payload: {
+          agentId: agent.id,
+          from: { room: previousRoom },
+          to: { room },
+        },
+      });
+    }
+    lastAvatarRooms.set(agent.id, room);
+  }
+  for (const agentId of lastAvatarRooms.keys()) {
+    if (!activeAgentIds.has(agentId)) lastAvatarRooms.delete(agentId);
+  }
 
   // Read activity log + chat log
   const activityLog = readActivityLog();
