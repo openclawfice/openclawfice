@@ -1,0 +1,15 @@
+node_modules
+.next
+.git
+.env*
+
+# Local OpenClaw and application data
+.openclaw
+openclawfice.config.json
+data
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
